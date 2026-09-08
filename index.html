@@ -6,8 +6,8 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="version" content="1.9.3.1">
-<meta name="revised" content="2026-09-03">
+<meta name="version" content="1.9.8.1">
+<meta name="revised" content="2026-09-08">
 <meta name="author" content="Samuel Gonzales V- leumania@gmail.com">
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Analizador XML · Amazonía</title>
@@ -1774,7 +1774,19 @@ function parseXML(xmlText, filename) {
       amazObs ='';
       infoAdicional = 'IGV 0% es por Comisiones Bancarias'; // Guardamos el mensaje
     } else {
-      const notasDoc    = cachedNotes
+      // Además de <cbc:Note> a nivel de documento, algunos emisores (ej. FACTURALO)
+      // declaran la glosa Amazonía por línea de detalle en
+      // <cac:InvoiceLine><cac:Item><cac:AdditionalItemProperty><cbc:Name>, con el
+      // código SUNAT en <cbc:NameCode>. Se incorporan aquí como "notas" adicionales
+      // para que el mismo flujo de validación (PASO 1/2/3) las evalúe sin duplicar
+      // lógica. No interfiere con extraerPlaca() (Estrategia 2): ese código busca
+      // en el mismo nodo pero otras palabras clave (PLACA/MATRICULA), y este solo
+      // actúa si el texto contiene AMAZONIA/SELVA.
+      const itemPropsAmz  = findAllByLocal(root, 'AdditionalItemProperty');
+      const glosaNodesItem = itemPropsAmz
+        .map(prop => findAllByLocal(prop, 'Name')[0])
+        .filter(Boolean);
+      const notasDoc = [...cachedNotes, ...glosaNodesItem];
       // ── PASO 1: EVALUAR EL TEXTO (GLOSAS Y OBSERVACIONES) ──
       let posibleErrorGlosa = ''; // Guardamos un posible error temporalmente
 
@@ -1835,12 +1847,16 @@ function parseXML(xmlText, filename) {
         if (langId === '2002' || rawText.includes('2002')) cod2002 = '2002';
       }
 
-      // B. Buscamos en cualquier nodo <cbc:ID> o <cbc:Codigo> del XML (Común en emisores con formatos personalizados)
+      // B. Buscamos en cualquier nodo <cbc:ID>, <cbc:Codigo> o <cbc:NameCode> del XML
+      // (NameCode es el que usan emisores como FACTURALO dentro de AdditionalItemProperty)
       if (!cod2001 || !cod2002) {
         const allIDs = findAllByLocal(root, 'ID');
         const allCodigos = findAllByLocal(root, 'Codigo');
-        
-        for (const node of [...allIDs, ...allCodigos]) {
+        const allNameCodes = itemPropsAmz
+          .map(prop => findAllByLocal(prop, 'NameCode')[0])
+          .filter(Boolean);
+
+        for (const node of [...allIDs, ...allCodigos, ...allNameCodes]) {
           const val = (node.textContent || '').trim();
           if (val === '2001') cod2001 = '2001';
           if (val === '2002') cod2002 = '2002';
